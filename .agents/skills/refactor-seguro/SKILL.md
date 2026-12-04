@@ -25,4 +25,11 @@ Formato:
 3. Resultado de `npm test` antes y después.
 4. Commit sugerido (`refactor: ...`).
 
-Ejemplo (few-shot del proyecto): en `web/src/carrito/calcularTotal.ts`, extraer el redondeo a una función `redondearADosDecimales`, manteniendo que `calcularTotal([{ precio: 0.1, cantidad: 3 }])` siga devolviendo `0.3` y que una cantidad negativa siga lanzando `Error("Cantidad inválida")`.
+Ejemplo (few-shot del proyecto):
+- Pedido: "Refactorizá `calcularTotal` en `web/src/carrito/calcularTotal.ts`: extraé el redondeo a una función `redondearADosDecimales`."
+- Comportamiento que debe conservarse (verificado en los tests y probando la función):
+  - `calcularTotal([])` devuelve `0`.
+  - Un producto con descuento devuelve el total redondeado a 2 decimales.
+  - Una cantidad negativa lanza `Error("Cantidad inválida")`.
+  - `calcularTotal([{ precio: 100, cantidad: 1, descuento: 1.5 }])` devuelve `-50`.
+- Respuesta esperada: la función queda igual por fuera, con el redondeo en su propia función y `npm test` pasando sin tocar los tests. El `-50` NO se corrige en este refactor: es un bug conocido (falta validar el rango del descuento) y arreglarlo cambiaría el comportamiento, así que va en un commit aparte (`fix:`).

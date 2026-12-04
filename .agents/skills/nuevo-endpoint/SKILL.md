@@ -10,7 +10,7 @@ Objetivo: Implementar el endpoint pedido, con su ruta, controlador, acceso a dat
 
 Contexto:
 - El contrato del endpoint está en `docs/` (método, ruta, request, response y códigos de error). Leelo antes de escribir código.
-- Mirá un endpoint existente en `api/` y copiá su estructura de carpetas, nombres y manejo de errores.
+- Seguí la estructura de carpetas definida en `docs/api-pedidos.md`. Si ya hay endpoints en `api/`, copiá su estilo.
 - Nombres del dominio en español: producto, pedido, cooperativa.
 
 Restricciones:
@@ -27,6 +27,7 @@ Formato:
 3. Comando para correr el test (`npm test` dentro de `api/`).
 4. Commit sugerido con Conventional Commits (`feat: ...`).
 
-Ejemplo (few-shot, reemplazalo por uno real de tu proyecto):
-- Pedido: "Agregá GET /productos/:id según docs/api-productos.md"
-- Respuesta esperada: ruta en `api/src/routes/productos.ts`, controlador `obtenerProducto`, 404 con `{ "error": "Producto no encontrado" }` si no existe, y test que cubre el caso 200 y el 404.
+Ejemplo (few-shot del proyecto):
+- Pedido: "Implementá `POST /pedidos` según `docs/api-pedidos.md`."
+- Regla de negocio ya existente en el proyecto: una cantidad negativa es inválida y el mensaje es exactamente "Cantidad inválida".
+- Respuesta esperada: ruta, controlador y servicio siguiendo la estructura definida en `docs/api-pedidos.md`; si algún detalle del pedido trae `cantidad < 0`, responde 400 con `{ "error": "Cantidad inválida" }`; y un test que cubre el caso exitoso (201) y el de cantidad negativa (400).
