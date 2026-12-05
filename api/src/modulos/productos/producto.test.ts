@@ -1,6 +1,11 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app.js';
+import { crearToken } from '../../auth/token.js';
+
+process.env.AUTH_SECRET = 'clave-de-prueba-con-mas-de-treinta-y-dos-caracteres';
+const tokenComprador = crearToken({ usuarioId: 9, rol: 'comprador', cooperativaId: null, nombre: 'Comprador' });
+const tokenCooperativa = crearToken({ usuarioId: 3, rol: 'cooperativa', cooperativaId: 7, nombre: 'Manos del Valle' });
 
 const { mockQuery } = vi.hoisted(() => ({
   mockQuery: vi.fn<
@@ -77,5 +82,59 @@ describe('GET /productos', () => {
     expect(respuesta.status).toBe(400);
     expect(respuesta.body).toEqual({ error: 'Número de página inválido' });
     expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('bloquea el ABM sin sesión y para cuentas compradoras', async () => {
+    const sinSesion = await request(app).post('/productos').send({ nombre: 'Miel' });
+    expect(sinSesion.status).toBe(401);
+    const comprador = await request(app).post('/productos').set('Authorization', `Bearer ${tokenComprador}`).send({ nombre: 'Miel' });
+    expect(comprador.status).toBe(403);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('crea productos usando la cooperativa de la sesión y no una enviada por el cliente', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{
+      id: 30, sku: 'MIEL-01', nombre: 'Miel serrana', descripcion: null,
+      precio: '3200.00', stock: 8, unidad_medida: 'frasco',
+    }] });
+
+    const respuesta = await request(app).post('/productos')
+      .set('Authorization', `Bearer ${tokenCooperativa}`)
+      .send({ cooperativa_id: 999, sku: 'MIEL-01', nombre: 'Miel serrana', precio: 3200, stock: 8, unidad_medida: 'frasco' });
+
+    expect(respuesta.status).toBe(201);
+    expect(respuesta.body.id).toBe(30);
+    expect(mockQuery.mock.calls[0][1]).toEqual([7, 'MIEL-01', 'Miel serrana', null, 3200, 8, 'frasco']);
+  });
+
+  it('responde 409 si el SKU ya existe', async () => {
+    mockQuery.mockRejectedValueOnce({ code: '23505' });
+    const respuesta = await request(app).post('/productos')
+      .set('Authorization', `Bearer ${tokenCooperativa}`)
+      .send({ sku: 'MIEL-01', nombre: 'Miel serrana', precio: 3200, stock: 8, unidad_medida: 'frasco' });
+
+    expect(respuesta.status).toBe(409);
+    expect(respuesta.body).toEqual({ error: 'Ese SKU ya está registrado' });
+  });
+
+  it('no permite modificar un producto de otra cooperativa', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    const respuesta = await request(app).put('/productos/45')
+      .set('Authorization', `Bearer ${tokenCooperativa}`)
+      .send({ stock: 4 });
+
+    expect(respuesta.status).toBe(404);
+    expect(mockQuery.mock.calls[0][1]?.slice(-2)).toEqual([45, 7]);
+    expect(String(mockQuery.mock.calls[0][0])).toContain('cooperativa_id = $9');
+  });
+
+  it('desactiva productos con baja lógica limitada a su cooperativa', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 45 }] });
+    const respuesta = await request(app).delete('/productos/45')
+      .set('Authorization', `Bearer ${tokenCooperativa}`);
+
+    expect(respuesta.status).toBe(204);
+    expect(mockQuery.mock.calls[0][1]).toEqual([45, 7]);
+    expect(String(mockQuery.mock.calls[0][0])).toContain('activo = FALSE');
   });
 });

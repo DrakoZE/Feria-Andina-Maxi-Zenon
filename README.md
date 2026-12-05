@@ -1,134 +1,95 @@
 # Feria Andina
 
-## Qué es
-
-⚠️ COMPLETAR (no hay campo `description` en `api/package.json` ni en `web/package.json`).
-
-A partir de los archivos `package.json` y la estructura de carpetas del repositorio, el proyecto está organizado en:
-
-- `api/` (`feria-andina-api`): API con Express (`^5.1.0`), PostgreSQL (`pg` `^8.16.0`) y TypeScript (`^5.8.3`), con módulos para `pedidos` y `productos`.
-- `web/` (`feria-andina-web`): frontend/módulo web con tests en Vitest (`^5.1.2`) y lógica de `carrito`.
+MVP web para que cooperativas publiquen productos y stock, reciban pedidos y consulten ventas. Los compradores exploran el catálogo, arman un pedido y lo confirman. La interfaz se adapta a celulares.
 
 ## Requisitos
 
-Los archivos `package.json` no especifican el campo `engines` ni existe `.env.example` en el repositorio, por lo que las versiones exactas requeridas quedan pendientes:
+- Node.js 22 o superior y npm.
+- PostgreSQL 14 o superior.
+- Una base vacía para el proyecto.
 
-- Node.js: ⚠️ COMPLETAR (en `api/package.json` figura `@types/node` `^22.15.0`)
-- npm: ⚠️ COMPLETAR (hay archivos `package-lock.json` en `api/` y `web/`)
-- PostgreSQL: ⚠️ COMPLETAR (en `api/package.json` figura `pg` `^8.16.0`)
-- Otros requisitos del sistema: ⚠️ COMPLETAR
+## Preparar la base de datos y la API
 
-## Instalación
+Desde la raíz del repo, crear una base PostgreSQL y ejecutar el esquema. Por ejemplo, con `psql`:
 
-No hay un `package.json` en la raíz del repositorio; cada paquete se instala por separado:
-
-1. Instalar dependencias de la API:
-   ```bash
-   cd api
-   npm install
-   ```
-2. Instalar dependencias de la web:
-   ```bash
-   cd web
-   npm install
-   ```
-3. Configurar variables de entorno:
-   ⚠️ COMPLETAR (no se encontró `.env.example` en el repositorio).
-4. Inicializar o migrar la base de datos:
-   ⚠️ COMPLETAR
-
-## Cómo correrlo
-
-### API (`api/`)
-
-- Compilar TypeScript (`tsc`):
-  ```bash
-  cd api
-  npm run build
-  ```
-- Verificar tipos (`tsc --noEmit`):
-  ```bash
-  cd api
-  npm run lint
-  ```
-- Iniciar servidor (desarrollo / producción):
-  ⚠️ COMPLETAR (no hay scripts `dev` ni `start` definidos en `api/package.json`, ni archivo `.env.example` con puerto o variables).
-
-### Web (`web/`)
-
-- Iniciar aplicación:
-  ⚠️ COMPLETAR (no hay scripts `dev`, `start` ni `build` definidos en `web/package.json`).
-
-## Tests
-
-Ambos paquetes usan Vitest (`vitest run`):
-
-- Tests de la API (`api/src/modulos/pedidos/pedido.test.ts` y `api/src/modulos/productos/producto.test.ts`):
-  ```bash
-  cd api
-  npm test
-  ```
-- Tests de la web (`web/src/carrito/calcularTotal.test.ts`):
-  ```bash
-  cd web
-  npm test
-  ```
-- Cobertura / configuración adicional para correr tests:
-  ⚠️ COMPLETAR (`api/package.json` incluye `@vitest/coverage-v8` `^3.2.7`, pero no define un script de cobertura).
-
-## Estructura
-
-```text
-.
-├── .agents/
-│   └── skills/
-│       ├── debug-error/
-│       │   └── SKILL.md
-│       ├── nuevo-endpoint/
-│       │   └── SKILL.md
-│       └── refactor-seguro/
-│           └── SKILL.md
-├── .github/
-│   └── copilot-instructions.md
-├── api/
-│   ├── dist/
-│   ├── src/
-│   │   ├── config/
-│   │   │   └── db.ts
-│   │   ├── errores/
-│   │   │   ├── appError.ts
-│   │   │   └── errorHandler.ts
-│   │   ├── modulos/
-│   │   │   ├── pedidos/
-│   │   │   │   ├── pedido.controlador.ts
-│   │   │   │   ├── pedido.rutas.ts
-│   │   │   │   ├── pedido.servicio.ts
-│   │   │   │   ├── pedido.test.ts
-│   │   │   │   ├── pedido.types.ts
-│   │   │   │   └── pedido.validaciones.ts
-│   │   │   └── productos/
-│   │   │       ├── producto.controlador.ts
-│   │   │       ├── producto.rutas.ts
-│   │   │       ├── producto.servicio.ts
-│   │   │       ├── producto.test.ts
-│   │   │       ├── producto.types.ts
-│   │   │       └── producto.validaciones.ts
-│   │   ├── app.ts
-│   │   └── server.ts
-│   ├── package-lock.json
-│   ├── package.json
-│   └── tsconfig.json
-├── docs/
-│   ├── api-pedidos.md
-│   ├── bitacora-m2.md
-│   └── comparativa-m1.md
-├── web/
-│   ├── src/
-│   │   └── carrito/
-│   │       ├── calcularTotal.test.ts
-│   │       └── calcularTotal.ts
-│   ├── package-lock.json
-│   └── package.json
-├── .gitignore
-└── AGENTS.md
+```sh
+createdb feria_andina
+psql -d feria_andina -f docs/schema.sql
 ```
+
+Copiar `api/.env.example` como `api/.env`, editar `DATABASE_URL` para la base local y reemplazar `AUTH_SECRET` por una cadena aleatoria de al menos 32 caracteres. No subir `.env` al repo.
+
+```sh
+cd api
+npm ci
+npm run build
+npm start
+```
+
+La API escucha en `http://localhost:3000`. `npm start` carga `api/.env` con Node 22.
+
+## Iniciar la web
+
+En otra terminal, desde la raíz:
+
+```sh
+cd web
+npm ci
+npm run dev
+```
+
+Abrir la URL que muestra Vite (normalmente `http://localhost:5173`). Vite reenvía `/api` a la API local. Para probar en un teléfono conectado a la misma red, usar la dirección IP local de la computadora y permitir el acceso en el firewall si corresponde.
+
+## Recorrido de demostración
+
+1. Registrar una cuenta de cooperativa con nombre, correo, contraseña y localidad/provincia.
+2. Cargar productos con SKU, precio y stock desde el panel.
+3. Cerrar sesión y registrar/iniciar una cuenta de comprador.
+4. Elegir la cooperativa, agregar productos al carrito y confirmar el pedido. El servidor valida y descuenta el stock dentro de una transacción; el carrito no admite cantidades mayores al stock visible.
+5. Volver a la cuenta de cooperativa, pasar el pedido de `recibido` a `preparado` y luego a `entregado`.
+6. Consultar ventas por producto para un mes en el panel.
+
+Las ventas del panel incluyen pedidos entregados y se agrupan por el mes de creación del pedido. El registro de una cooperativa crea una cooperativa nueva; esta versión no tiene invitaciones para sumar varios usuarios a la misma cooperativa.
+
+## Funciones del MVP
+
+- **RF1:** cuentas de comprador y cooperativa; acceso con correo y contraseña.
+- **RF2:** alta, edición, listado y baja lógica de productos con stock. El catálogo público solo muestra productos activos.
+- **RF3:** creación de pedidos con comprobación transaccional de stock. Cada pedido pertenece a una sola cooperativa.
+- **RF4:** flujo de estado `recibido` → `preparado` → `entregado`, limitado a la cooperativa propietaria.
+- **RF5:** ventas mensuales por producto para la cooperativa autenticada.
+
+La autenticación usa tokens con vencimiento de 12 horas firmados con `AUTH_SECRET`; los permisos y el identificador de cooperativa se derivan del token. Los errores se responden como JSON. El contrato completo está en [`docs/openapi.yaml`](docs/openapi.yaml) y el esquema en [`docs/schema.sql`](docs/schema.sql).
+
+## Calidad y CI
+
+```sh
+cd api
+npm ci
+npm run lint
+npm test
+npm run build
+
+cd ../web
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+GitHub Actions ejecuta verificación de tipos, tests y builds de API y web en pull requests y pushes a `main`. Configurar protección de rama en GitHub para requerir que el workflow pase antes de permitir merge.
+
+Los tests automatizados usan una base de datos simulada para comprobar reglas y endpoints; para la demo de extremo a extremo se necesita PostgreSQL configurado según los pasos anteriores.
+
+## Documentación del equipo
+
+- [Plan y alcance](docs/plan.md)
+- [Bitácora de decisiones con IA](docs/bitacora.md)
+- [Medición del impacto de IA](docs/impacto.md)
+- [Cheatsheet del equipo](docs/cheatsheet.md)
+- [Changelog](CHANGELOG.md)
+- Skills del proyecto: `.agents/skills/`
+
+## Próximos pasos
+
+Pagos, envíos, notificaciones, recuperación de contraseña, invitaciones para usuarios de una misma cooperativa y pruebas de integración contra PostgreSQL real quedan fuera del MVP.

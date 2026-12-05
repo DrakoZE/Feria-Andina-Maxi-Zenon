@@ -1,10 +1,7 @@
 export const ESTADOS_PEDIDO = [
-  'pendiente',
-  'confirmado',
-  'en_preparacion',
-  'enviado',
+  'recibido',
+  'preparado',
   'entregado',
-  'cancelado',
 ] as const;
 
 export type EstadoPedido = (typeof ESTADOS_PEDIDO)[number];

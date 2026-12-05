@@ -2,7 +2,22 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app.js';
 import { AppError } from '../../errores/appError.js';
+import { crearToken } from '../../auth/token.js';
 import { validarCrearPedido } from './pedido.validaciones.js';
+
+process.env.AUTH_SECRET = 'clave-de-prueba-con-mas-de-treinta-y-dos-caracteres';
+const tokenComprador = crearToken({
+  usuarioId: 44,
+  rol: 'comprador',
+  cooperativaId: null,
+  nombre: 'Comprador de prueba',
+});
+const tokenCooperativa = crearToken({
+  usuarioId: 52,
+  rol: 'cooperativa',
+  cooperativaId: 7,
+  nombre: 'Manos de la Quebrada',
+});
 
 interface QueryResultadoMock {
   rows: Record<string, unknown>[];
@@ -140,6 +155,7 @@ describe('Tests de integración · POST /pedidos', () => {
         rows: [
           {
             id: 12,
+            cooperativa_id: 3,
             precio: '1500.00',
             stock: 5,
             producto_activo: true,
@@ -147,6 +163,7 @@ describe('Tests de integración · POST /pedidos', () => {
           },
           {
             id: 18,
+            cooperativa_id: 3,
             precio: '1600.00',
             stock: 1,
             producto_activo: true,
@@ -191,7 +208,7 @@ describe('Tests de integración · POST /pedidos', () => {
           {
             id: 101,
             codigo: 'FA-2026-0101',
-            estado: 'pendiente',
+            estado: 'recibido',
             total: '4300.00',
             observaciones: 'Entregar por la tarde',
             creado_en: '2026-12-04T18:15:00.000Z',
@@ -204,6 +221,7 @@ describe('Tests de integración · POST /pedidos', () => {
 
     const respuesta = await request(app)
       .post('/pedidos')
+      .set('Authorization', `Bearer ${tokenComprador}`)
       .send({
         observaciones: '  Entregar por la tarde  ',
         detalles: [
@@ -216,7 +234,7 @@ describe('Tests de integración · POST /pedidos', () => {
     expect(respuesta.body).toEqual({
       id: 101,
       codigo: 'FA-2026-0101',
-      estado: 'pendiente',
+      estado: 'recibido',
       total: 4300,
       observaciones: 'Entregar por la tarde',
       creado_en: '2026-12-04T18:15:00.000Z',
@@ -251,6 +269,7 @@ describe('Tests de integración · POST /pedidos', () => {
   it('devuelve 400 Bad Request si la entrada es inválida sin abrir transacción', async () => {
     const respuesta = await request(app)
       .post('/pedidos')
+      .set('Authorization', `Bearer ${tokenComprador}`)
       .send({
         detalles: [{ producto_id: 12, cantidad: 2, descuento: 0.125 }],
       });
@@ -269,6 +288,7 @@ describe('Tests de integración · POST /pedidos', () => {
         rows: [
           {
             id: 12,
+            cooperativa_id: 3,
             precio: '1500.00',
             stock: 1,
             producto_activo: true,
@@ -281,6 +301,7 @@ describe('Tests de integración · POST /pedidos', () => {
 
     const respuesta = await request(app)
       .post('/pedidos')
+      .set('Authorization', `Bearer ${tokenComprador}`)
       .send({
         detalles: [{ producto_id: 12, cantidad: 2 }],
       });
@@ -289,5 +310,88 @@ describe('Tests de integración · POST /pedidos', () => {
     expect(respuesta.body).toEqual({ error: 'Stock insuficiente' });
     expect(mockClientQuery.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
     expect(mockClientRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza pedidos sin sesión y no accede a la base de datos', async () => {
+    const respuesta = await request(app).post('/pedidos').send({ detalles: [{ producto_id: 1, cantidad: 1 }] });
+    expect(respuesta.status).toBe(401);
+    expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  it('no permite mezclar productos de cooperativas distintas en un pedido', async () => {
+    mockClientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [
+        { id: 12, cooperativa_id: 7, precio: '10.00', stock: 5, producto_activo: true, cooperativa_activa: true },
+        { id: 18, cooperativa_id: 8, precio: '20.00', stock: 5, producto_activo: true, cooperativa_activa: true },
+      ] })
+      .mockResolvedValueOnce({ rows: [] });
+    const respuesta = await request(app).post('/pedidos')
+      .set('Authorization', `Bearer ${tokenComprador}`)
+      .send({ detalles: [{ producto_id: 12, cantidad: 1 }, { producto_id: 18, cantidad: 1 }] });
+
+    expect(respuesta.status).toBe(400);
+    expect(respuesta.body.error).toContain('una cooperativa');
+    expect(mockClientQuery.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+  });
+
+  it('filtra el detalle de un pedido por la cooperativa de la sesión', async () => {
+    mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+    const respuesta = await request(app).get('/pedidos/900').set('Authorization', `Bearer ${tokenCooperativa}`);
+    expect(respuesta.status).toBe(404);
+    expect(mockPoolQuery.mock.calls[0][1]).toEqual([900, 7]);
+    expect(String(mockPoolQuery.mock.calls[0][0])).toContain('cooperativa_id = $2');
+  });
+
+  it('actualiza el estado recibido a preparado desde la sesión de su cooperativa', async () => {
+    const fila = {
+      id: 20, codigo: 'FA-2026-0020', estado: 'recibido', total: '1000.00',
+      observaciones: null, creado_en: '2026-12-04T10:00:00.000Z', actualizado_en: '2026-12-04T10:00:00.000Z',
+    };
+    mockClientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [fila] })
+      .mockResolvedValueOnce({ rows: [{ ...fila, estado: 'preparado' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const respuesta = await request(app).patch('/pedidos/20/estado')
+      .set('Authorization', `Bearer ${tokenCooperativa}`).send({ estado: 'preparado' });
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.estado).toBe('preparado');
+    expect(mockClientQuery.mock.calls[1][1]).toEqual([20, 7]);
+    expect(mockClientQuery.mock.calls.at(-1)?.[0]).toBe('COMMIT');
+  });
+
+  it('rechaza saltar de recibido a entregado y revierte la transacción', async () => {
+    mockClientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 20, estado: 'recibido' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const respuesta = await request(app).patch('/pedidos/20/estado')
+      .set('Authorization', `Bearer ${tokenCooperativa}`).send({ estado: 'entregado' });
+    expect(respuesta.status).toBe(409);
+    expect(mockClientQuery.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+  });
+
+  it('agrupa las ventas entregadas del mes por producto y por cooperativa', async () => {
+    mockPoolQuery.mockResolvedValueOnce({ rows: [{
+      producto_id: 3, producto: 'Miel', unidades_vendidas: '5', total_vendido: '12500.00',
+    }] });
+    const respuesta = await request(app).get('/pedidos/ventas?mes=2026-11')
+      .set('Authorization', `Bearer ${tokenCooperativa}`);
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body).toEqual([{ producto_id: 3, producto: 'Miel', unidades_vendidas: 5, total_vendido: 12500 }]);
+    expect(mockPoolQuery.mock.calls[0][1]).toEqual([7, '2026-11-01']);
+    expect(String(mockPoolQuery.mock.calls[0][0])).toContain("pe.estado = 'entregado'");
+  });
+
+  it('valida el mes del reporte y limita el reporte a cooperativas', async () => {
+    const comprador = await request(app).get('/pedidos/ventas?mes=2026-11')
+      .set('Authorization', `Bearer ${tokenComprador}`);
+    expect(comprador.status).toBe(403);
+    const mesInvalido = await request(app).get('/pedidos/ventas?mes=2026-13')
+      .set('Authorization', `Bearer ${tokenCooperativa}`);
+    expect(mesInvalido.status).toBe(400);
+    expect(mockPoolQuery).not.toHaveBeenCalled();
   });
 });
