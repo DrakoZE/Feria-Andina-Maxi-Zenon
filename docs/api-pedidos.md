@@ -36,7 +36,7 @@
 | Columna | Tipo | Restricciones |
 | --- | --- | --- |
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PRIMARY KEY` |
-| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE` |
+| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE` (generado vía secuencia dedicada de PostgreSQL con `nextval`) |
 | `estado` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'pendiente'`, `CHECK (estado IN ('pendiente', 'confirmado', 'en_preparacion', 'enviado', 'entregado', 'cancelado'))` |
 | `total` | `NUMERIC(12, 2)` | `NOT NULL`, `CHECK (total >= 0)` |
 | `observaciones` | `TEXT` | Opcional (`NULL`) |
@@ -82,13 +82,13 @@ Request
 Método: POST
 Ruta: /pedidos
 Body (tipos):
-observaciones: string (opcional; corresponde a pedido.observaciones)
+observaciones: string | null (opcional; corresponde a pedido.observaciones. Si es `undefined`, `null` o un string que al aplicar `.trim()` queda vacío, se guarda como `NULL`; si es otro tipo como número, objeto, array o booleano, responde 400)
 detalles: array (obligatorio, mínimo 1 elemento; corresponde a filas de detalle_pedido)
 producto_id: number (entero positivo, obligatorio)
 cantidad: number (entero > 0, obligatorio)
-descuento: number (opcional, DEFAULT 0, rango 0 a 1)
+descuento: number (opcional, DEFAULT 0, rango 0 a 1 inclusive, máximo 2 decimales)
 
-Los campos codigo, estado, total, precio_unitario y subtotal no se envían en el request: el servicio genera codigo, asigna estado = "pendiente", obtiene precio_unitario desde producto.precio, calcula cada subtotal y calcula pedido.total como la suma de los subtotales. Además, el stock de cada producto se descuenta al crear el pedido dentro de la misma transacción.
+Los campos codigo, estado, total, precio_unitario y subtotal no se envían en el request: el servicio genera `codigo` usando una secuencia dedicada en PostgreSQL (`nextval`) dentro de la transacción para garantizar unicidad bajo concurrencia (nunca `COUNT(*) + 1`), asigna `estado = "pendiente"`, obtiene `precio_unitario` desde `producto.precio`, persiste los detalles para que PostgreSQL calcule y redondee cada `subtotal` (`NUMERIC(12, 2)`) y calcula `pedido.total` sumando esos `subtotal` en PostgreSQL (evitando errores de punto flotante en JavaScript). Además, el stock de cada producto se descuenta al crear el pedido dentro de la misma transacción.
 
 json
 {
@@ -148,7 +148,7 @@ json
 {
   "error": "Producto duplicado en el detalle del pedido"
 }
-Código: 400 Bad Request — descuento inválido (fuera del rango 0 a 1 o no numérico):
+Código: 400 Bad Request — descuento inválido (fuera del rango 0 a 1, no numérico o con más de 2 decimales):
 json
 {
   "error": "Descuento inválido"
@@ -158,7 +158,7 @@ json
 {
   "error": "Cantidad inválida"
 }
-Código: 400 Bad Request — datos de entrada inválidos (observaciones no es string o algún producto_id no es un entero positivo):
+Código: 400 Bad Request — datos de entrada inválidos (observaciones tiene un tipo distinto de string, null o undefined —como número, objeto, array o booleano— o algún producto_id no es un entero positivo):
 json
 {
   "error": "Datos de entrada inválidos"
@@ -350,10 +350,10 @@ api/src/errores/errorHandler.ts: Captura errores en Express y responde siempre c
 api/src/modulos/pedidos/pedido.types.ts: Define tipos e interfaces estrictas del dominio (EstadoPedido, Pedido, DetallePedido, payloads de entrada y respuesta) alineadas al modelo de api-pedidos.md.
 
   
-api/src/modulos/pedidos/pedido.validaciones.ts: Valida con type guards en TypeScript puro el parámetro :id, detalles, cantidad (entero > 0), descuento ([0, 1]), duplicados y valores permitidos de estado.
+api/src/modulos/pedidos/pedido.validaciones.ts: Valida con type guards en TypeScript puro el parámetro :id, observaciones (`string | null | undefined`, aplicando `.trim()` y normalizando vacío a `null`), detalles, cantidad (entero > 0), descuento ([0, 1] con máximo 2 decimales), duplicados y valores permitidos de estado.
 
   
-api/src/modulos/pedidos/pedido.servicio.ts: Ejecuta la lógica de negocio y el acceso a datos con SQL parametrizado (transacción, descuento de stock al crear, cálculo de subtotal y total, consulta por id, validación de transiciones de estado y reposición de stock de cada detalle dentro de la misma transacción cuando el estado pasa a "cancelado").
+api/src/modulos/pedidos/pedido.servicio.ts: Ejecuta la lógica de negocio y el acceso a datos con SQL parametrizado (transacción, generación de `codigo` con secuencia dedicada `nextval` en PostgreSQL, descuento de stock al crear, cálculo de `subtotal` y suma de `pedido.total` en PostgreSQL para evitar errores de punto flotante, consulta por id, validación de transiciones de estado y reposición de stock de cada detalle dentro de la misma transacción cuando el estado pasa a "cancelado").
 
   
 api/src/modulos/pedidos/pedido.controlador.ts: Maneja la capa HTTP (Request, Response, NextFunction), llama a validaciones y servicio, y envía las respuestas 201 o 200.
@@ -390,10 +390,10 @@ Orden de evaluación: primero 400 (datos de entrada), luego 404 (existencia de r
 | Qué se valida | Código HTTP | Mensaje de error (`{ "error": ... }`) | Archivo donde vive |
 | --- | --- | --- | --- |
 | Que `detalles` exista, sea un arreglo y tenga al menos 1 ítem | `400` | `"El pedido debe incluir al menos un detalle"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
-| Que `observaciones` (si se envía) sea `string` y cada `producto_id` sea entero positivo | `400` | `"Datos de entrada inválidos"` (a agregar al contrato en la sección 2) | `api/src/modulos/pedidos/pedido.validaciones.ts` |
+| Que `observaciones` (si se envía y no es `null`) sea `string` (con `.trim()`, guardando `NULL` si queda vacío; rechaza número, objeto, array o booleano) y cada `producto_id` sea entero positivo | `400` | `"Datos de entrada inválidos"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
 | Que no existan `producto_id` repetidos dentro de `detalles` | `400` | `"Producto duplicado en el detalle del pedido"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
 | Que `cantidad` en cada ítem sea entero estrictamente mayor a `0` (rechaza negativos, `0` y decimales) | `400` | `"Cantidad inválida"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
-| Que `descuento` (si se envía) sea numérico y esté entre `0` y `1` inclusive | `400` | `"Descuento inválido"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
+| Que `descuento` (si se envía) sea numérico finito, esté entre `0` y `1` inclusive y tenga como máximo 2 decimales | `400` | `"Descuento inválido"` | `api/src/modulos/pedidos/pedido.validaciones.ts` |
 | Que todos los `producto_id` enviados existan en la tabla `producto` | `404` | `"Producto no encontrado"` | `api/src/modulos/pedidos/pedido.servicio.ts` |
 | Que cada producto (`producto.activo`) y su cooperativa (`cooperativa.activa`) estén activos | `409` | `"Producto inactivo"` | `api/src/modulos/pedidos/pedido.servicio.ts` |
 | Que `producto.stock >= cantidad` para cada ítem; el descuento se ejecuta dentro de la transacción con `UPDATE` condicionado a `stock >= cantidad` (o `SELECT ... FOR UPDATE`) | `409` | `"Stock insuficiente"` | `api/src/modulos/pedidos/pedido.servicio.ts` |
